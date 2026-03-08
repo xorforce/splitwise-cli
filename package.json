@@ -1,0 +1,30 @@
+{
+  "name": "splitwise-cli",
+  "version": "0.1.0",
+  "description": "CLI for authenticating with Splitwise and fetching expenses.",
+  "type": "module",
+  "bin": {
+    "splitwise": "./dist/src/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typegen": "openapi-typescript openapi.json -o src/generated/api.ts",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"test/**/*.test.ts\""
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "commander": "^14.0.1",
+    "oauth4webapi": "^3.8.3",
+    "open": "^10.2.0",
+    "zod": "^4.1.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.5.2",
+    "openapi-typescript": "^7.10.1",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.2"
+  }
+}
