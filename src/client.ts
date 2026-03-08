@@ -1,5 +1,11 @@
 import { refreshOAuthToken } from "./oauth.js";
-import type { ExpensesResponse, FriendsResponse, CurrentUserResponse } from "./types.js";
+import type {
+  CreateExpenseResponse,
+  ExpensesResponse,
+  FriendsResponse,
+  GroupsResponse,
+  CurrentUserResponse,
+} from "./types.js";
 import { isOAuthConfig, type AuthConfig, type OAuthAuthConfig, type SplitwiseConfig } from "./config.js";
 
 const BASE_URL = "https://secure.splitwise.com/api/v3.0";
@@ -14,6 +20,8 @@ export type ExpenseQuery = {
   limit?: number;
   offset?: number;
 };
+
+export type CreateExpenseBody = Record<string, string | number | boolean | null | undefined>;
 
 export function buildAuthHeader(auth: AuthConfig): string {
   return auth.type === "api_key" ? `Bearer ${auth.token}` : `Bearer ${auth.accessToken}`;
@@ -83,6 +91,26 @@ export class SplitwiseApiClient {
     return (await response.json()) as T;
   }
 
+  private async post<T>(pathname: string, body: CreateExpenseBody): Promise<T> {
+    const auth = await this.ensureAuth();
+    const response = await fetch(`${BASE_URL}${pathname}`, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        authorization: buildAuthHeader(auth),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`Splitwise API request failed (${response.status}) for ${pathname}: ${text}`);
+    }
+
+    return (await response.json()) as T;
+  }
+
   async getCurrentUser(): Promise<CurrentUserResponse> {
     return this.request<CurrentUserResponse>("/get_current_user");
   }
@@ -93,5 +121,13 @@ export class SplitwiseApiClient {
 
   async getExpenses(query: ExpenseQuery): Promise<ExpensesResponse> {
     return this.request<ExpensesResponse>("/get_expenses", query);
+  }
+
+  async getGroups(): Promise<GroupsResponse> {
+    return this.request<GroupsResponse>("/get_groups");
+  }
+
+  async createExpense(body: CreateExpenseBody): Promise<CreateExpenseResponse> {
+    return this.post<CreateExpenseResponse>("/create_expense", body);
   }
 }

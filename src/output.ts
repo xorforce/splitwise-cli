@@ -1,4 +1,4 @@
-import type { Expense, NormalizedExpense } from "./types.js";
+import type { Expense, Group, NormalizedExpense, NormalizedGroup } from "./types.js";
 import { formatUserName } from "./name-resolution.js";
 
 const ANSI_RED = "\u001B[31m";
@@ -76,6 +76,32 @@ function renderMyPosition(expense: NormalizedExpense): string {
       return colorize(`You're owed ${expense.myNetBalance}`, ANSI_GREEN);
     case "settled":
       return colorize("Settled", ANSI_YELLOW);
+    default:
+      return "-";
+  }
+}
+
+function renderPosition(position: NormalizedGroup["position"], value: string): string {
+  switch (position) {
+    case "owe":
+      return colorize(`You owe ${value}`, ANSI_RED);
+    case "owed":
+      return colorize(`You're owed ${value}`, ANSI_GREEN);
+    case "settled":
+      return colorize("Settled", ANSI_YELLOW);
+    default:
+      return "-";
+  }
+}
+
+function rawPosition(position: NormalizedGroup["position"], value: string): string {
+  switch (position) {
+    case "owe":
+      return `You owe ${value}`;
+    case "owed":
+      return `You're owed ${value}`;
+    case "settled":
+      return "Settled";
     default:
       return "-";
   }
@@ -183,6 +209,107 @@ export function renderExpensesTable(expenses: NormalizedExpense[]): string {
         : row.myPosition + " ".repeat(widths.myPosition - row.myPositionRaw.length),
       row.creator.padEnd(widths.creator),
       row.context.padEnd(widths.context),
+    ].join("  "),
+  );
+
+  return [header, separator, ...body].join("\n");
+}
+
+export function normalizeGroup(group: Group, currentUserId: number): NormalizedGroup {
+  const member = group.members?.find((entry) => entry.id === currentUserId);
+  const balances = member?.balance ?? [];
+
+  if (balances.length === 0) {
+    return {
+      id: group.id ?? 0,
+      name: group.name ?? "Unnamed group",
+      type: group.group_type ?? "-",
+      memberCount: group.members?.length ?? 0,
+      outstanding: "-",
+      position: "unknown",
+      raw: group,
+    };
+  }
+
+  const first = balances[0];
+  const amount = first?.amount ?? "0";
+  const currency = first?.currency_code ?? "";
+  const parsedAmount = parseAmount(amount);
+
+  if (parsedAmount === null) {
+    return {
+      id: group.id ?? 0,
+      name: group.name ?? "Unnamed group",
+      type: group.group_type ?? "-",
+      memberCount: group.members?.length ?? 0,
+      outstanding: `${amount} ${currency}`.trim(),
+      position: "unknown",
+      raw: group,
+    };
+  }
+
+  const outstanding = `${Math.abs(parsedAmount).toFixed(2)} ${currency}`.trim();
+  const position: NormalizedGroup["position"] =
+    parsedAmount < 0 ? "owe" : parsedAmount > 0 ? "owed" : "settled";
+
+  return {
+    id: group.id ?? 0,
+    name: group.name ?? "Unnamed group",
+    type: group.group_type ?? "-",
+    memberCount: group.members?.length ?? 0,
+    outstanding,
+    position,
+    raw: group,
+  };
+}
+
+export function renderGroupsTable(groups: NormalizedGroup[]): string {
+  if (groups.length === 0) {
+    return "No groups found.";
+  }
+
+  const rows = groups.map((group) => ({
+    id: String(group.id),
+    name: group.name,
+    type: group.type,
+    members: String(group.memberCount),
+    outstandingRaw: rawPosition(group.position, group.outstanding),
+    outstanding: renderPosition(group.position, group.outstanding),
+  }));
+
+  const widths = {
+    id: rows.reduce((max, row) => valueWidth(row.id, max), 2),
+    name: rows.reduce((max, row) => valueWidth(row.name, max), 4),
+    type: rows.reduce((max, row) => valueWidth(row.type, max), 4),
+    members: rows.reduce((max, row) => valueWidth(row.members, max), 7),
+    outstanding: rows.reduce((max, row) => valueWidth(row.outstandingRaw, max), 11),
+  };
+
+  const header = [
+    "ID".padEnd(widths.id),
+    "Name".padEnd(widths.name),
+    "Type".padEnd(widths.type),
+    "Members".padEnd(widths.members),
+    "Outstanding".padEnd(widths.outstanding),
+  ].join("  ");
+
+  const separator = [
+    "-".repeat(widths.id),
+    "-".repeat(widths.name),
+    "-".repeat(widths.type),
+    "-".repeat(widths.members),
+    "-".repeat(widths.outstanding),
+  ].join("  ");
+
+  const body = rows.map((row) =>
+    [
+      row.id.padEnd(widths.id),
+      row.name.padEnd(widths.name),
+      row.type.padEnd(widths.type),
+      row.members.padEnd(widths.members),
+      row.outstanding === row.outstandingRaw
+        ? row.outstanding.padEnd(widths.outstanding)
+        : row.outstanding + " ".repeat(widths.outstanding - row.outstandingRaw.length),
     ].join("  "),
   );
 

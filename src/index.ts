@@ -3,11 +3,17 @@
 import { Command } from "commander";
 
 import { SplitwiseApiClient } from "./client.js";
+import {
+  buildCreateExpenseBody,
+  extractCreatedExpense,
+  loadParticipantsFile,
+  parseParticipantArg,
+} from "./add-expense.js";
 import { clearConfig, loadConfig, saveConfig } from "./config.js";
 import { parseCliDate, validateDateRange } from "./date.js";
 import { fetchExpenses, formatResolvedFilters } from "./fetch-expenses.js";
 import { runOAuthLogin } from "./oauth.js";
-import { renderExpensesTable } from "./output.js";
+import { normalizeGroup, renderExpensesTable, renderGroupsTable } from "./output.js";
 
 function requiredString(value: string | undefined, message: string): string {
   if (!value?.trim()) {
@@ -146,6 +152,92 @@ auth
   .action(async () => {
     await clearConfig();
     process.stdout.write("Removed stored Splitwise credentials.\n");
+  });
+
+program
+  .command("add")
+  .description("Create a Splitwise expense")
+  .requiredOption("--description <text>", "Expense description")
+  .requiredOption("--cost <amount>", "Expense total amount")
+  .option("--group-id <id>", "Group id to assign the expense to", (value) => Number(value))
+  .option("--split-equally", "Split equally across the group", false)
+  .option("--participant <userId:paid:owed>", "Participant share; repeatable", (value, previous: string[] = []) => {
+    previous.push(value);
+    return previous;
+  }, [])
+  .option("--participants-file <path>", "JSON file for advanced participant definitions")
+  .option("--details <text>", "Expense notes")
+  .option("--date <date>", "Expense date, either YYYY-MM-DD or ISO-8601")
+  .option("--currency <code>", "Currency code, for example USD")
+  .option("--category-id <id>", "Splitwise category id", (value) => Number(value))
+  .option("--payment", "Mark the expense as a payment", false)
+  .action(
+    async (options: {
+      description: string;
+      cost: string;
+      groupId?: number;
+      splitEqually: boolean;
+      participant: string[];
+      participantsFile?: string;
+      details?: string;
+      date?: string;
+      currency?: string;
+      categoryId?: number;
+      payment: boolean;
+    }) => {
+      if (options.participantsFile && options.participant.length > 0) {
+        throw new Error("Use either --participant or --participants-file, not both");
+      }
+
+      const participants =
+        options.participantsFile
+          ? await loadParticipantsFile(options.participantsFile)
+          : options.participant.map(parseParticipantArg);
+
+      const body = buildCreateExpenseBody({
+        description: options.description,
+        cost: options.cost,
+        groupId: options.groupId,
+        splitEqually: options.splitEqually,
+        participants,
+        details: options.details,
+        date: options.date,
+        currencyCode: options.currency,
+        categoryId: options.categoryId,
+        payment: options.payment,
+      });
+
+      const { client } = await createAuthenticatedClient();
+      const response = await client.createExpense(body);
+      const expense = extractCreatedExpense(response);
+      process.stdout.write(
+        [
+          `Created expense #${expense.id ?? "?"}`,
+          `Description: ${expense.description ?? options.description}`,
+          `Cost: ${expense.cost ?? options.cost} ${expense.currency_code ?? options.currency ?? ""}`.trim(),
+          expense.date ? `Date: ${expense.date}` : undefined,
+        ]
+          .filter(Boolean)
+          .join("\n") + "\n",
+      );
+    },
+  );
+
+program
+  .command("groups")
+  .description("List current Splitwise groups and your outstanding balance")
+  .action(async () => {
+    const { client } = await createAuthenticatedClient();
+    const currentUser = await client.getCurrentUser();
+    const currentUserId = currentUser.user?.id;
+
+    if (!currentUserId) {
+      throw new Error("Splitwise did not return the current user id");
+    }
+
+    const groupsResponse = await client.getGroups();
+    const groups = (groupsResponse.groups ?? []).map((group) => normalizeGroup(group, currentUserId));
+    process.stdout.write(`${renderGroupsTable(groups)}\n`);
   });
 
 program
